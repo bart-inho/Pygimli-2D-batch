@@ -1,5 +1,7 @@
 import struct
+import sys
 import tempfile
+import types
 import unittest
 from io import BytesIO
 from pathlib import Path
@@ -14,6 +16,8 @@ from ertlib.basemap import orthophoto
 from ertlib.plots import Res, data_fit_ticks, draw_map, planche_page, plt, save_figure, section_limits
 from ertlib.rawio import read_rpp, read_survey
 from ertlib.topography import export_gps, parse_gps, read_workbook
+from parse_topo import main as parse_topo_main
+from run_batch import main as run_batch_main
 
 
 def sample_survey(directory):
@@ -35,6 +39,43 @@ def sample_survey(directory):
 
 
 class PipelineTests(unittest.TestCase):
+    def test_only_skips_other_project_workbooks_before_loading(self):
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder)
+            topo_dir = project / "topo"
+            data_dir = project / "data"
+            topo_dir.mkdir()
+            data_dir.mkdir()
+            gps, raw = sample_survey(topo_dir)
+            raw.rename(data_dir / raw.name)
+            export_gps(gps, topo_dir)
+            (topo_dir / "OLD_PROJECT.xlsx").write_bytes(b"invalid workbook")
+            process = types.SimpleNamespace(Params=lambda **kwargs: kwargs)
+            with patch.dict(sys.modules, {"ertlib.process": process}), \
+                 patch("run_batch.current_result", return_value=False):
+                self.assertEqual(run_batch_main(["--project", str(project),
+                                                 "--only", "SURVEY", "--stage", "plots"]), 1)
+
+    def test_project_directory_and_raw_filename_diagnostic(self):
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder)
+            topo_dir = project / "topo"
+            data_dir = project / "data"
+            topo_dir.mkdir()
+            data_dir.mkdir()
+            gps, raw = sample_survey(topo_dir)
+            raw.rename(data_dir / "SURVEY_wsn_5m_48_NS.rpp")
+            parse_topo_main(["--project", str(project)])
+            workbook, = topo_dir.glob("*.xlsx")
+            with self.assertRaisesRegex(ValueError, "available: SURVEY_wsn_5m_48_NS.rpp"):
+                read_workbook(workbook, data_dir, topo_dir)
+            book = load_workbook(workbook)
+            book["Survey"]["C7"] = "SURVEY_wsn_5m_48_NS.rpp"
+            book.save(workbook)
+            book.close()
+            survey, _ = read_workbook(workbook, data_dir, topo_dir)
+            self.assertEqual(survey.path, data_dir / "SURVEY_wsn_5m_48_NS.rpp")
+
     def test_round_trip_and_manual_numbering(self):
         with tempfile.TemporaryDirectory() as folder:
             directory = Path(folder)

@@ -27,6 +27,15 @@ Batch import, inversion, and plotting of Syscal `.rpp` and `.bin` surveys with p
 
 The raw filename can be arbitrary. A numeric prefix such as `26187_MUNCH_Champéry_wsn_2m_48_NS` suggests project `26187 MUNCH` and place `Champéry`. Other names following `PROJECT-PLACE-CLIENT_array_spacing_count_orientation` use those parts as suggestions. The edited workbook controls processing; blank project fields fall back to suggestions from the raw filename. `run_batch.py` reads every `.xlsx` in `topo/` and locates its raw file in `data/` or `topo/`.
 
+To switch projects without mixing workbooks, raw data, or results, keep each project's `data/` and `topo/` in its own directory and run both commands with the same path:
+
+```powershell
+python parse_topo.py --project 'C:\path\to\project'
+python run_batch.py --project 'C:\path\to\project'
+```
+
+Results are written to that project's `output/`. `--data`, `--topo`, and `--out` can override individual directories. `--only` selects workbooks by filename before loading them, so an unrelated workbook with an outdated `raw_file` does not block a selected survey. Keep `Survey!C7` (`raw_file`) aligned with the actual raw filename; the program lists available raw files when it cannot find a match. A filename's electrode count is only a label: inspect the measurements and electrode mapping before changing that count.
+
 ## Workbook columns
 
 `Electrodes` has one row per electrode:
@@ -53,6 +62,7 @@ python run_batch.py --robust=true --blocky=true --lambda=20
 python run_batch.py --inversion-test         # four model styles and lambda sweep
 python run_batch.py --prior prior.json       # optional global resistivity bounds
 python run_batch.py --data PATH --topo PATH --out PATH
+python run_batch.py --project PATH
 python -m unittest discover -s tests -v
 ```
 

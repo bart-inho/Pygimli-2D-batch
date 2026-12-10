@@ -200,7 +200,11 @@ def read_workbook(path: Path, data_dir: Path, topo_dir: Path) -> tuple[Survey, T
                   for p in directory.iterdir() if p.suffix.lower() in (".rpp", ".bin")
                   and (p.name.lower() == raw_name.lower() or p.stem.lower() == raw_name.lower())]
     if len(candidates) != 1:
-        raise ValueError(f"{path}: raw_file {raw_name!r} matched {len(candidates)} raw files")
+        available = sorted(p.name for directory in directories if directory.is_dir()
+                           for p in directory.iterdir() if p.suffix.lower() in (".rpp", ".bin"))
+        raise ValueError(f"{path}: raw_file {raw_name!r} matched {len(candidates)} raw files; "
+                         f"available: {', '.join(available) or '(none)'}. "
+                         "Set Survey raw_file to the exact filename.")
     raw_path = candidates[0]
     _, _, suggested_project, suggested_place, suggested_client, suggested_orientation = _suggestions(raw_path.stem)
     topo = Topo(coords[:, 0], coords[:, 1], coords[:, 2], {},

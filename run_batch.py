@@ -33,9 +33,11 @@ def current_result(survey, directory, params=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--data", type=Path, default=ROOT / "data", help="raw survey directory")
-    parser.add_argument("--topo", type=Path, default=ROOT / "topo", help="edited GPS workbook directory")
-    parser.add_argument("--out", type=Path, default=ROOT / "output")
+    parser.add_argument("--project", type=Path, default=ROOT,
+                        help="project directory containing data/, topo/, and output/")
+    parser.add_argument("--data", type=Path, help="override the project's raw survey directory")
+    parser.add_argument("--topo", type=Path, help="override the project's GPS workbook directory")
+    parser.add_argument("--out", type=Path, help="override the project's output directory")
     parser.add_argument("--stage", choices=("all", "invert", "plots"), default="all")
     language = parser.add_mutually_exclusive_group()
     language.add_argument("--fr", dest="lang", action="store_const", const="fr",
@@ -53,6 +55,9 @@ def main(argv=None):
     parser.add_argument("--prior", type=Path,
                         help="JSON file with resistivity_min_ohm_m and resistivity_max_ohm_m")
     args = parser.parse_args(argv)
+    args.data = args.data or args.project / "data"
+    args.topo = args.topo or args.project / "topo"
+    args.out = args.out or args.project / "output"
     if args.lam <= 0:
         parser.error("--lambda must be a positive integer")
     if args.inversion_test and args.stage == "plots":
@@ -68,18 +73,25 @@ def main(argv=None):
         except (OSError, ValueError, KeyError, TypeError) as error:
             parser.error(f"invalid --prior file: {error}")
 
+    workbooks = [path for path in sorted(args.topo.glob("*.xlsx"))
+                 if not path.name.startswith("~$")]
+    if args.only:
+        workbooks = [path for path in workbooks
+                     if any(token.lower() in path.stem.lower() for token in args.only)]
+    if not workbooks:
+        parser.error(f"no matching GPS .xlsx workbooks found in {args.topo}; run python parse_topo.py first")
+    entries = []
+    for path in workbooks:
+        try:
+            entries.append(read_workbook(path, args.data, args.topo))
+        except (OSError, ValueError, KeyError) as error:
+            parser.error(str(error))
+    if len({s.path.resolve() for s, _ in entries}) != len(entries):
+        parser.error("more than one GPS workbook refers to the same raw survey")
+
     from ertlib.process import Params
     params = Params(lam=args.lam, robust=args.robust == "true",
                     blocky=args.blocky == "true", limits=limits)
-
-    entries = [read_workbook(path, args.data, args.topo) for path in sorted(args.topo.glob("*.xlsx"))
-               if not path.name.startswith("~$")]
-    if args.only:
-        entries = [(s, t) for s, t in entries if any(token.lower() in s.key.lower() for token in args.only)]
-    if not entries:
-        parser.error(f"no GPS .xlsx workbooks found in {args.topo}; run python parse_topo.py first")
-    if len({s.path.resolve() for s, _ in entries}) != len(entries):
-        parser.error("more than one GPS workbook refers to the same raw survey")
 
     results_dir = args.out / "results"
     results_dir.mkdir(parents=True, exist_ok=True)
