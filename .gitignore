@@ -1,0 +1,25 @@
+# Per-project inputs and editable GPS workbooks
+/data/*
+!/data/.gitkeep
+/topo/*
+!/topo/.gitkeep
+/logo/*
+
+# Inversions, figures and downloaded orthophotos
+/output/
+
+# Local Python environment and caches
+/.appdata/
+/.venv/
+/venv/
+/env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editor and operating-system files
+.DS_Store
+Thumbs.db
+~$*.xlsx
