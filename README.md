@@ -25,7 +25,7 @@ Batch import, inversion, and plotting of Syscal `.rpp` and `.bin` surveys with p
    python run_batch.py
    ```
 
-The raw filename can be arbitrary. When it follows `PROJECT-PLACE-CLIENT_array_spacing_count_orientation`, the parser uses those parts only as suggested workbook values; the edited workbook controls processing. `run_batch.py` reads every `.xlsx` in `topo/` and locates its raw file in `data/` or `topo/`.
+The raw filename can be arbitrary. A numeric prefix such as `26187_MUNCH_Champéry_wsn_2m_48_NS` suggests project `26187 MUNCH` and place `Champéry`. Other names following `PROJECT-PLACE-CLIENT_array_spacing_count_orientation` use those parts as suggestions. The edited workbook controls processing; blank project fields fall back to suggestions from the raw filename. `run_batch.py` reads every `.xlsx` in `topo/` and locates its raw file in `data/` or `topo/`.
 
 ## Workbook columns
 
@@ -49,9 +49,14 @@ python run_batch.py --stage plots --eng      # redraw figures in English
 python run_batch.py --fr                     # French figure labels (default)
 python run_batch.py --only profile_token     # select matching survey names
 python run_batch.py --force                  # recompute saved inversions
+python run_batch.py --robust=true --blocky=true --lambda=20
+python run_batch.py --inversion-test         # four model styles and lambda sweep
+python run_batch.py --prior prior.json       # optional global resistivity bounds
 python run_batch.py --data PATH --topo PATH --out PATH
 python -m unittest discover -s tests -v
 ```
+
+`--robust` and `--blocky` default to `false`; `--lambda` defaults to `20` and must be a positive integer. Changed settings invalidate the saved inversion. The optional `prior.json` has the form `{"resistivity_min_ohm_m": 10, "resistivity_max_ohm_m": 2000}`. These are global bounds on the inverted resistivity, not spatially located borehole or structural constraints. Omit `--prior` for no prior bounds. Inversion test mode runs all four robust/blocky combinations at the selected lambda, plus a three-value lambda sweep for the selected combination. It writes `comparison.png`, `lambda.png`, and separate result files under `output/inversion_tests/<survey>/` without replacing the normal inversion result.
 
 Results go to `output/results/` (`.npz` inversion data), `output/1_surveys/` (survey figures), and `output/2_planche/` (landscape inversion figures). Orthophoto tiles from the swisstopo service are cached in `output/basemap_cache/` when available; plotting has an offline map fallback. The output folder is generated and ignored by Git.
 

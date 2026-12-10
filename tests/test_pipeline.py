@@ -11,7 +11,7 @@ from openpyxl import load_workbook
 from PIL import Image
 
 from ertlib.basemap import orthophoto
-from ertlib.plots import Res, data_fit_ticks, draw_map, planche_page, plt, save_figure
+from ertlib.plots import Res, data_fit_ticks, draw_map, planche_page, plt, save_figure, section_limits
 from ertlib.rawio import read_rpp, read_survey
 from ertlib.topography import export_gps, parse_gps, read_workbook
 
@@ -52,6 +52,27 @@ class PipelineTests(unittest.TestCase):
             _, edited = read_workbook(workbook, directory, directory)
             self.assertEqual(list(edited.raw_electrode[:2]), [2, 1])
             self.assertEqual(read_survey(survey, edited).a.iloc[0], 2)
+
+    def test_project_metadata_from_raw_filename_and_workbook_override(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            gps, raw = sample_survey(directory)
+            raw.rename(directory / "26187_MUNCH_Champéry_wsn_5m_96_NS.rpp")
+            workbook, = export_gps(gps, directory)
+            book = load_workbook(workbook)
+            book["Survey"]["C7"] = "26187_MUNCH_Champéry_wsn_5m_96_NS.rpp"
+            book.save(workbook)
+            book.close()
+            survey, _ = read_workbook(workbook, directory, directory)
+            self.assertEqual((survey.project, survey.place, survey.client, survey.orientation),
+                             ("26187 MUNCH", "Champéry", "", "NS"))
+            book = load_workbook(workbook)
+            book["Survey"]["C10"] = "Custom project"
+            book["Survey"]["C11"] = "Custom place"
+            book.save(workbook)
+            book.close()
+            survey, _ = read_workbook(workbook, directory, directory)
+            self.assertEqual((survey.project, survey.place), ("Custom project", "Custom place"))
 
     def test_multiple_profiles_and_electrode_counts(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -138,7 +159,7 @@ class PipelineTests(unittest.TestCase):
             gx = np.arange(-10, topo.x[-1] + 11)
             gz = np.arange(350, 460)
             grid = np.full((len(gz), len(gx)), 100.0)
-            positions = np.arange(1, 94)
+            positions = np.arange(25, 70)
             measurements = {"a": positions, "b": positions + 3,
                             "m": positions + 1, "n": positions + 2}
             res = Res(survey.key, survey,
@@ -148,6 +169,14 @@ class PipelineTests(unittest.TestCase):
                       {"gx": gx, "gz": gz, "rho_grid": grid, "cov_grid": np.zeros_like(grid),
                        "elec_x": topo.x, "elec_z": topo.elec_z, "electrode_id": topo.electrode_id,
                        **measurements})
+            model_x, model_y = section_limits(res)
+            pseudo_x, pseudo_y = section_limits(res, "pseudo")
+            self.assertEqual(model_x, pseudo_x)
+            self.assertLess(model_x[0], topo.x[0])
+            self.assertGreater(model_x[1], topo.x[-1])
+            self.assertGreater(model_y[0], gz[0])
+            self.assertGreater(pseudo_y[0], gz[0])
+            self.assertGreater(model_y[1], topo.elec_z.max())
             out = directory / "2_planche" / "test.png"
             out.parent.mkdir()
             labels = []

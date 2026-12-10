@@ -33,10 +33,12 @@ class Params:
     rel_err: float = 0.03         # 3 %
     abs_u_err: float = 1e-4       # 0.1 mV absolute floor  (needs u = R*I)
     # inversion
-    lam: float = 20.0             # regularisation (pyGIMLi default, "typical")
+    lam: int = 20                 # regularisation
     z_weight: float = 0.7         # mild preference for horizontal structures
     max_iter: int = 8
-    robust: bool = True           # IRLS (L1) data weighting against outliers
+    robust: bool = False          # IRLS (L1) data weighting against outliers
+    blocky: bool = False          # IRLS (L1) model roughness for sharp contacts
+    limits: tuple[float, float] | None = None  # optional prior resistivity bounds
     # mesh
     para_dx: float = 0.5          # 1 extra node between electrodes -> 2.5 m surface cells
     para_depth: float = 90.0      # m below lowest electrode
@@ -230,6 +232,8 @@ def invert_survey(s: R.Survey, topo: R.Topo, prm: Params, out_dir: Path, verbose
     # paraDomain is the marker==2 region
     model = mgr.invert(data, mesh=mesh, lam=prm.lam, zWeight=prm.z_weight,
                        maxIter=prm.max_iter, robustData=prm.robust,
+                       blockyModel=prm.blocky,
+                       **({"limits": prm.limits} if prm.limits else {}),
                        verbose=verbose, startModel=float(np.median(data["rhoa"])))
     para = mgr.paraDomain
     cov = mgr.coverage()

@@ -64,9 +64,14 @@ def _suggestions(stem: str):
     match = re.search(r"_(wsn|wsr|dd)_", stem, re.IGNORECASE)
     array = match.group(1).lower() if match else ""
     prefix = stem[:match.start()] if match else stem
-    parts = re.split(r"[-_]", prefix)
-    project, client = (parts[0], parts[-1]) if len(parts) >= 3 else ("", "")
-    place = " ".join(parts[1:-1]) if len(parts) >= 3 else ""
+    parts = [part for part in re.split(r"[-_]", prefix) if part]
+    if parts and parts[0].isdigit():
+        project = " ".join(parts[:2]) if len(parts) >= 3 else parts[0]
+        place = " ".join(parts[2:]) if len(parts) >= 3 else (parts[1] if len(parts) == 2 else "")
+        client = ""
+    else:
+        project, client = (parts[0], parts[-1]) if len(parts) >= 3 else ("", "")
+        place = " ".join(parts[1:-1]) if len(parts) >= 3 else ""
     orientation = stem.split("_")[-1] if array else ""
     return stem, array, project, place, client, orientation
 
@@ -197,12 +202,13 @@ def read_workbook(path: Path, data_dir: Path, topo_dir: Path) -> tuple[Survey, T
     if len(candidates) != 1:
         raise ValueError(f"{path}: raw_file {raw_name!r} matched {len(candidates)} raw files")
     raw_path = candidates[0]
+    _, _, suggested_project, suggested_place, suggested_client, suggested_orientation = _suggestions(raw_path.stem)
     topo = Topo(coords[:, 0], coords[:, 1], coords[:, 2], {},
                 np.array([int(row["raw_electrode"]) for row in rows]),
                 coords[:, 3], np.array([int(row["electrode_id"]) for row in rows]))
     if np.any(np.diff(topo.x) <= 0):
         raise ValueError(f"{path}: duplicate GPS positions in electrode order")
-    survey = Survey(raw_path.stem, raw_path, array.upper(), str(meta.get("project") or ""),
-                    str(meta.get("place") or ""), str(meta.get("client") or ""), spacing,
-                    len(rows), str(meta.get("orientation") or ""), path)
+    survey = Survey(raw_path.stem, raw_path, array.upper(), str(meta.get("project") or suggested_project),
+                    str(meta.get("place") or suggested_place), str(meta.get("client") or suggested_client), spacing,
+                    len(rows), str(meta.get("orientation") or suggested_orientation), path)
     return survey, topo

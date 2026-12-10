@@ -12,7 +12,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import patheffects as pe
 from matplotlib.colors import LogNorm, Normalize
-from matplotlib.ticker import FuncFormatter, FixedLocator, NullLocator, NullFormatter
+from matplotlib.ticker import AutoMinorLocator, FuncFormatter, FixedLocator, MaxNLocator, NullLocator, NullFormatter
 from PIL import Image
 
 from . import rawio as R
@@ -235,8 +235,17 @@ def data_fit_ticks(limits):
     return ticks
 
 
-def section_limits(res: Res, pad_top=8, depth=None):
-    return (res.gx[0], res.gx[-1]), (res.gz[0], res.elec_z.max() + pad_top)
+def section_limits(res: Res, kind="model"):
+    x0, x1 = res.elec_x[[0, -1]]
+    xpad = max((x1 - x0) * .01, (x1 - x0) / (len(res.elec_x) - 1) / 2)
+    if kind == "pseudo":
+        bottom = np.min(pseudo_xz(res)[1])
+    else:
+        mask, _ = model_mask(res)
+        bottom = res.gz[np.any(mask, axis=1)][0]
+    depth = res.elec_z.max() - bottom
+    ypad = max(depth * .1, 2)
+    return (x0 - xpad, x1 + xpad), (bottom - ypad, res.elec_z.max() + ypad)
 
 
 def decorate_section(ax, res: Res, topo: R.Topo, ylim, xlim, label_ends=True,
@@ -247,12 +256,12 @@ def decorate_section(ax, res: Res, topo: R.Topo, ylim, xlim, label_ends=True,
     ax.plot(x, z + 1.2, "v", ms=2.6, mfc="white", mec="k", mew=0.5, zorder=6, clip_on=False)
     ax.set_xlim(*xlim)
     ax.set_ylim(*ylim)
-    ax.set_aspect("equal")
+    ax.set_aspect("auto")
     if ylabel:
         ax.set_ylabel(tr(lang, "Altitude [m]", "Elevation [m a.s.l.]"))
-    ax.yaxis.set_major_locator(plt.MultipleLocator(20))
-    ax.xaxis.set_major_locator(plt.MultipleLocator(100))
-    ax.xaxis.set_minor_locator(plt.MultipleLocator(20))
+    ax.yaxis.set_major_locator(MaxNLocator(nbins=5, steps=[1, 2, 2.5, 5, 10]))
+    ax.xaxis.set_major_locator(MaxNLocator(nbins=6, steps=[1, 2, 2.5, 5, 10]))
+    ax.xaxis.set_minor_locator(AutoMinorLocator(2))
     ax.tick_params(which="both", direction="out")
     ax.grid(True, which="major", ls=":", lw=0.4, color="0.6", alpha=0.7)
     sec = ax.secondary_xaxis("top")
@@ -308,8 +317,10 @@ def model_mask(res: Res, cov_min=COV_MIN):
     projected = np.percentile(pd, 99)
     deep_x = px[pd >= .8 * projected]
     xl, xr = np.percentile(deep_x, [5, 95])
-    left = np.percentile(pd[(px >= x0) & (px <= x0 + .03 * length)], 95)
-    right = np.percentile(pd[(px >= x0 + .97 * length) & (px <= x1)], 95)
+    left_depths = pd[(px >= x0) & (px <= x0 + .03 * length)]
+    right_depths = pd[(px >= x0 + .97 * length) & (px <= x1)]
+    left = np.percentile(left_depths, 95) if left_depths.size else pd[np.argmin(px)]
+    right = np.percentile(right_depths, 95) if right_depths.size else pd[np.argmax(px)]
     middle = (res.gx >= x0 + .4 * length) & (res.gx <= x0 + .6 * length)
     center_elev = np.median(surface[middle]) - min(center, projected)
     bottom = np.interp(res.gx, [x0, xl, xr, x1],
@@ -388,11 +399,12 @@ def survey_page(res: Res, topo: R.Topo, rng, out: Path, ref_name=None, lang="fr"
     draw_map(axm, topo, pad=60, cache_dir=out.parent.parent / "basemap_cache", lang=lang)
     axm.set_title(tr(lang, "Localisation", "Location"), fontsize=9, pad=2)
 
-    xlim, ylim = section_limits(res)
+    xlim, pseudo_ylim = section_limits(res, "pseudo")
+    _, model_ylim = section_limits(res)
     # --- pseudosection
     ax1 = fig.add_subplot(gs[1, :])
     im1 = pseudosection(ax1, res, rng)
-    decorate_section(ax1, res, topo, ylim, xlim, lang=lang)
+    decorate_section(ax1, res, topo, pseudo_ylim, xlim, lang=lang)
     ax1.set_title(tr(lang,
                      "Résistivité apparente mesurée  |  pseudo-profondeur ≈ 0,35 × distance moyenne C–P",
                      "Measured apparent resistivity  |  pseudo-depth ≈ 0.35 × mean C–P distance"),
@@ -403,7 +415,7 @@ def survey_page(res: Res, topo: R.Topo, rng, out: Path, ref_name=None, lang="fr"
     # --- inversion
     ax2 = fig.add_subplot(gs[2, :])
     im2 = draw_model(ax2, res, rng)
-    decorate_section(ax2, res, topo, ylim, xlim, lang=lang)
+    decorate_section(ax2, res, topo, model_ylim, xlim, lang=lang)
     ax2.set_xlabel(tr(lang, "Distance le long du profil [m]", "Distance along profile [m]"))
     ax2.set_title(tr(lang, "Résistivité inversée  |  blanc = masque d’affichage",
                      "Inverted resistivity  |  white = display mask"),
@@ -466,11 +478,8 @@ def planche_page(res: Res, topo: R.Topo, rng, out: Path, lang="fr"):
 
     ax = fig.add_axes([0.075, 0.405, 0.82, 0.385])
     im = draw_model(ax, res, rng)
-    xlim, ylim = section_limits(res, pad_top=6)
+    xlim, ylim = section_limits(res)
     decorate_section(ax, res, topo, ylim, xlim, lang=lang)
-    ax.set_aspect("auto")
-    ax.xaxis.set_major_locator(plt.MultipleLocator(50 if xlim[1] - xlim[0] < 750 else 100))
-    ax.yaxis.set_major_locator(plt.MultipleLocator(10 if ylim[1] - ylim[0] < 140 else 20))
     ax.grid(True, which="major", color="black", ls=":", lw=0.65, alpha=0.45, zorder=8)
     ax.xaxis.set_zorder(4)
     ax.yaxis.set_zorder(4)
@@ -528,5 +537,53 @@ def planche_page(res: Res, topo: R.Topo, rng, out: Path, lang="fr"):
              tr(lang, "GEO2X  |  fond de carte © swisstopo si affiché",
                 "GEO2X  |  © swisstopo basemap where shown"),
              fontsize=7, color="0.4", va="bottom")
+    save_figure(fig, out)
+    plt.close(fig)
+
+
+def _test_range(results):
+    values = np.concatenate([r.rho_grid[np.isfinite(r.rho_grid) & (r.rho_grid > 0)]
+                             for r in results])
+    lo, hi = np.percentile(values, [2, 98])
+    return lo, max(hi, lo * 1.01)
+
+
+def inversion_test_page(results, topo, lam, out):
+    """Four inversions at one lambda, drawn with a shared colour scale."""
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8), constrained_layout=True)
+    rng = _test_range(results.values())
+    for ax, robust, blocky in ((axes[0, 0], False, False), (axes[0, 1], True, False),
+                              (axes[1, 0], False, True), (axes[1, 1], True, True)):
+        res = results[(robust, blocky, lam)]
+        im = draw_model(ax, res, rng)
+        xlim, ylim = section_limits(res)
+        decorate_section(ax, res, topo, ylim, xlim, label_ends=False)
+        ax.set_title(f"robust={robust}  blocky={blocky}  λ={lam}  χ²={res.meta['chi2']:.2f}")
+        ax.set_xlabel("Distance [m]")
+    cb = fig.colorbar(im, ax=axes, label="Resistivity [Ω·m]", shrink=.75)
+    fmt_rho(cb)
+    save_figure(fig, out)
+    plt.close(fig)
+
+
+def lambda_test_page(results, robust, blocky, out):
+    """Data fit across the tested lambda values for the selected model style."""
+    series = sorted((lam, res) for (r, b, lam), res in results.items()
+                    if r == robust and b == blocky)
+    fig, ax = plt.subplots(figsize=(8, 5), constrained_layout=True)
+    ax.plot([lam for lam, _ in series], [res.meta["chi2"] for _, res in series], "o-")
+    ax.axhline(1, color="0.5", ls="--", label="χ² = 1")
+    for lam, res in series:
+        ax.annotate(f"λ={lam}  RMS={res.meta['rms_pct']:.1f}%", (lam, res.meta["chi2"]),
+                    xytext=(4, 7), textcoords="offset points", fontsize=8)
+    ax.set_xscale("log")
+    ax.set_xticks([lam for lam, _ in series], [str(lam) for lam, _ in series])
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.set_xlim(series[0][0] * .75, series[-1][0] * 1.3)
+    ax.set_xlabel("Regularization λ")
+    ax.set_ylabel("χ²")
+    ax.set_title(f"Lambda test  |  robust={robust}  blocky={blocky}")
+    ax.grid(True, ls=":")
+    ax.legend()
     save_figure(fig, out)
     plt.close(fig)
