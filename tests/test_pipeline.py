@@ -11,7 +11,7 @@ from openpyxl import load_workbook
 from PIL import Image
 
 from ertlib.basemap import orthophoto
-from ertlib.plots import Res, data_fit_ticks, planche_page, save_figure
+from ertlib.plots import Res, data_fit_ticks, draw_map, planche_page, plt, save_figure
 from ertlib.rawio import read_rpp, read_survey
 from ertlib.topography import export_gps, parse_gps, read_workbook
 
@@ -96,6 +96,22 @@ class PipelineTests(unittest.TestCase):
     def test_data_fit_ticks_are_sparse_and_decimal(self):
         self.assertEqual(data_fit_ticks((15, 250)), [20, 50, 100, 200])
         self.assertLessEqual(len(data_fit_ticks((5, 5000))), 4)
+
+    def test_minimap_marks_every_24th_electrode(self):
+        with tempfile.TemporaryDirectory() as folder:
+            directory = Path(folder)
+            gps, _ = sample_survey(directory)
+            workbook, = export_gps(gps, directory)
+            _, topo = read_workbook(workbook, directory, directory)
+            fig, ax = plt.subplots()
+            try:
+                draw_map(ax, topo)
+                markers, = [line for line in ax.lines if line.get_markerfacecolor() == "white"]
+                marked = [0, *range(23, len(topo.elec_e), 24)]
+                np.testing.assert_array_equal(markers.get_xdata(), topo.elec_e[marked])
+                np.testing.assert_array_equal(markers.get_ydata(), topo.elec_n[marked])
+            finally:
+                plt.close(fig)
 
     def test_orthophoto_requests_lv95_and_reuses_cache(self):
         pixels = BytesIO()

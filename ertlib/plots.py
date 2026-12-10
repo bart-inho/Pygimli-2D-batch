@@ -160,6 +160,9 @@ def draw_map(ax, topo: R.Topo, remote_names=(), pad=70, highlight_remote=None,
             path_effects=[pe.withStroke(linewidth=3, foreground="white")])
     ax.plot(topo.elec_e, topo.elec_n, "o", ms=2.0, color=ACCENT, mec="white",
             mew=0.25, zorder=6)
+    marked = [0, *range(23, len(topo.elec_e), 24)]
+    ax.plot(topo.elec_e[marked], topo.elec_n[marked], "o", ms=4,
+            mfc="white", mec=ACCENT, mew=0.6, zorder=7)
     for i in (0, -1):
         lab = f"E{topo.electrode_id[i]}"
         ax.annotate(lab, (topo.elec_e[i], topo.elec_n[i]),
@@ -469,7 +472,8 @@ def planche_page(res: Res, topo: R.Topo, rng, out: Path, lang="fr"):
     ax.xaxis.set_major_locator(plt.MultipleLocator(50 if xlim[1] - xlim[0] < 750 else 100))
     ax.yaxis.set_major_locator(plt.MultipleLocator(10 if ylim[1] - ylim[0] < 140 else 20))
     ax.grid(True, which="major", color="black", ls=":", lw=0.65, alpha=0.45, zorder=8)
-    ax.set_axisbelow(False)
+    ax.xaxis.set_zorder(4)
+    ax.yaxis.set_zorder(4)
     ax.set_xlabel(tr(lang, "Distance le long du profil [m]", "Distance along profile [m]"), labelpad=5)
     fig.text(0.075, 0.85,
              tr(lang, "Coupe inversée  |  blanc = masque d’affichage  |  échelle verticale exagérée",
